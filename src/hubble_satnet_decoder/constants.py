@@ -103,6 +103,8 @@ MAX_RAW: int = 10_000
 PREAMBLE_F0_SNR_MIN: float = 5.0
 MIN_ENERGY_DBFS: float = -80.0
 
+DET_FREQ_SEARCH_HZ: float = 12_000.0
+
 # De-duplication tolerances
 F0_TOL: float = 2 * max(SYNTH_RES.values())
 TIME_TOL: float = 0.5

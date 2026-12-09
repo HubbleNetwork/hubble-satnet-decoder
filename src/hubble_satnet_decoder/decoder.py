@@ -45,12 +45,35 @@ def _rs_decode(
         return np.full(rs_k, -1, dtype=int), -1, []
 
 
+def _near_mask(center_hz: float | None) -> np.ndarray | None:
+    if center_hz is None:
+        return None
+    return np.abs(constants.fft_freqs - center_hz) <= constants.DET_FREQ_SEARCH_HZ
+
+
+def _f0_mask_v1(F63: float) -> np.ndarray:
+    lo = constants.NUM_FSK_BINS - 1
+    span = np.abs(constants.fft_freqs - F63)
+    return ((span >= lo * min(constants.SYNTH_RES.values()) - constants.F0_TOL)
+            & (span <= lo * max(constants.SYNTH_RES.values()) + constants.F0_TOL))
+
+
+def _masked_argmax(values: np.ndarray, mask: np.ndarray | None) -> int:
+    if mask is None or not mask.any():
+        return int(np.argmax(values))
+    idx = np.flatnonzero(mask)
+    return int(idx[np.argmax(values[idx])])
+
+
 # ===========================================================================
 # PHY v-1 decode
 # ===========================================================================
 
-def _decode_vneg1(signal, start_sample, sps):
+def _decode_vneg1(signal, start_sample, sps, det_freq_hz=None):
     """Decode a PHY v-1 packet: OOK preamble, no header, no hopping.
+
+    *det_freq_hz* limits the F0 search to the neighbourhood of the preamble
+    detection; ``None`` searches the whole band.
 
     Returns ``(pkt_info, result)`` or ``(None, None)`` on failure.
     """
@@ -73,7 +96,7 @@ def _decode_vneg1(signal, start_sample, sps):
     psd_off /= len(constants.preamble_off_idx)
 
     psd_diff = psd_on - psd_off
-    F0_bin = int(np.argmax(psd_diff))
+    F0_bin = _masked_argmax(psd_diff, _near_mask(det_freq_hz))
     F0 = constants.fft_freqs[F0_bin]
     F0_snr = psd_diff[F0_bin] / (np.median(np.abs(psd_diff)) + 1e-30)
 
@@ -138,6 +161,10 @@ def _decode_vneg1(signal, start_sample, sps):
         mac_syms = list(codeword_rs[:rs_k])
         n_corr = 0
 
+    if not any(mac_syms):
+        _last_attempt["reason"] = "all_zero"
+        return None, None
+
     # Parse v-1 MAC
     bits = "".join(f"{s:06b}" for s in mac_syms)
     if len(bits) < 44:
@@ -160,8 +187,12 @@ def _decode_vneg1(signal, start_sample, sps):
 # PHY v1 decode
 # ===========================================================================
 
-def _decode_v1(signal, start_sample, sps):
+def _decode_v1(signal, start_sample, sps, det_freq_hz=None):
     """Decode a PHY v1 packet: FSK preamble, header, frequency hopping.
+
+    *det_freq_hz* limits the F63 search to the neighbourhood of the preamble
+    detection, and the F0 search to the F63 offsets real chipsets can produce;
+    ``None`` searches the whole band.
 
     Returns ``(pkt_info, result)`` or ``(None, None)`` on failure.
     """
@@ -190,8 +221,9 @@ def _decode_v1(signal, start_sample, sps):
             return None, None
         psd_0_c += np.abs(np.fft.fft(signal[s0: s0 + nsym])) ** 2
 
+    det_mask = _near_mask(det_freq_hz)
     coarse_diff = psd_63_c - psd_0_c
-    coarse_F63_bin = int(np.argmax(coarse_diff))
+    coarse_F63_bin = _masked_argmax(coarse_diff, det_mask)
     coarse_snr = float(coarse_diff[coarse_F63_bin]
                         / (np.median(np.abs(coarse_diff)) + 1e-30))
     if coarse_snr < constants.PREAMBLE_F0_SNR_MIN:
@@ -244,14 +276,14 @@ def _decode_v1(signal, start_sample, sps):
     psd_0 /= len(off_idx)
 
     psd_diff_63 = psd_63 - psd_0
-    F63_bin = int(np.argmax(psd_diff_63))
+    F63_bin = _masked_argmax(psd_diff_63, det_mask)
     F63_snr = float(psd_diff_63[F63_bin] / (np.median(np.abs(psd_diff_63)) + 1e-30))
+    F63 = interp_peak(psd_diff_63, F63_bin, constants.fft_freqs)
 
     psd_diff_0 = psd_0 - psd_63
-    F0_bin = int(np.argmax(psd_diff_0))
+    F0_bin = _masked_argmax(psd_diff_0, _f0_mask_v1(F63) if det_mask is not None else None)
 
     F0 = interp_peak(psd_diff_0, F0_bin, constants.fft_freqs)
-    F63 = interp_peak(psd_diff_63, F63_bin, constants.fft_freqs)
 
     synth_res_signed = (F63 - F0) / 63.0
     measured_synth_res = abs(synth_res_signed)
@@ -546,9 +578,9 @@ def decode_signal(signal):
 
         _last_attempt.clear()
         if ver == -1:
-            pkt_info, result = _decode_vneg1(sig, start_sample, sps)
+            pkt_info, result = _decode_vneg1(sig, start_sample, sps, det["freq_hz"])
         else:
-            pkt_info, result = _decode_v1(sig, start_sample, sps)
+            pkt_info, result = _decode_v1(sig, start_sample, sps, det["freq_hz"])
 
         attempt = {
             "time_s": det["time_s"],
