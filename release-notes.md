@@ -1,3 +1,14 @@
+## [Unreleased]
+
+### Fixed
+- v-1 and v1 decodes search for the preamble tone (F0 / F63) only within
+  `DET_FREQ_SEARCH_HZ` (12 kHz) of the preamble detection, and v1 looks for F0
+  only at the F63 offsets real chipsets produce. Previously the whole band was
+  searched, so a stronger concurrent packet, or the receiver's own DC leakage,
+  could capture the decode.
+- v-1 decodes whose codeword is all zeros are rejected (reason `all_zero`).
+  DC leakage read as an unmodulated tone produced phantom `ntw_id` 0 packets.
+
 ## [1.3.0] - 2026-11-12
 
 ### Added
