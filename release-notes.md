@@ -1,4 +1,4 @@
-## [Unreleased]
+## [1.3.1] - 2026-12-10
 
 ### Fixed
 - v-1 and v1 decodes search for the preamble tone (F0 / F63) only within
