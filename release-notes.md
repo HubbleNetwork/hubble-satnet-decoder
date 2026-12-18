@@ -1,3 +1,10 @@
+## [Unreleased]
+
+### Fixed
+
+- Update the synthesizer frequency for ESP to 457.763671875,
+  and mark the 400 Hz as deprecated.
+
 ## [1.3.1] - 2026-12-10
 
 ### Fixed
