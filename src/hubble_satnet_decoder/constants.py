@@ -55,7 +55,8 @@ SYNTH_RES: dict[str, float] = {
     "ti": 366.2119,
     "nordic": 488.28125,
     "silabs": 297.546386719,
-    "esp": 400.0,
+    "esp-deprecated": 400.0,
+    "esp": 457.763671875,
     "atmosic": 500.0,
 }
 
